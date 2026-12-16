@@ -22,6 +22,8 @@ function fixture(t) {
   writeFileSync(join(root, 'handoff/package.json'), JSON.stringify({ version: '1.0.0' }));
   writeFileSync(join(root, 'guidelines/codex/AGENTS.en.md'), '# Guideline\nVault: `<vault>`\n');
   writeFileSync(join(root, 'guidelines/universal/AGENTS.en.md'), '# Universal\nVault: `<vault>`\n');
+  writeFileSync(join(root, 'guidelines/universal/AGENTS.compact.md'), '# Compact\nVault: `<vault>`\n');
+  writeFileSync(join(root, 'guidelines/universal/AGENTS.minimal.md'), '# Minimal\nVault: `<vault>`\n');
   mkdirSync(join(vault, '30.Wiki'), { recursive: true });
   writeFileSync(join(vault, '30.Wiki/taxonomy.yml'), 'domains: {}\n');
   writeFileSync(join(vault, 'ROUTER.md'), '# existing router\n');
@@ -228,4 +230,97 @@ test('CLI resolves configured vault across working directories and forwards fail
   assert.equal(config.status, 0, config.stderr);
   assert.equal(JSON.parse(config.stdout).vault, vault);
   assert.equal(JSON.parse(config.stdout).sourceRoot, p.root);
+});
+
+test('guidelineStyle supports full, compact, minimal, drift detection, legacy configs, and fail-fast validation', t => {
+  const { p, root, home, vault, temp } = fixture(t);
+  // Fail-fast before vault/disk/Python mutation even with missing vault
+  assert.throws(() => install(p, { guidelineStyle: 'invalid' }), /--guideline-style/);
+  assert.equal(existsSync(p.config), false);
+  assert.equal(existsSync(join(home, '.codex')), false);
+
+  // Install compact and verify doctor detects compact template drift
+  install(p, { vault, agents: ['codex', 'claude'], guidelines: true, guidelineStyle: 'compact' });
+  assert.equal(loadConfig(p).guidelineStyle, 'compact');
+  assert.match(readFileSync(join(home, '.codex/AGENTS.md'), 'utf8'), /# Compact/);
+  assert.match(readFileSync(join(home, '.claude/CLAUDE.md'), 'utf8'), /# Compact/);
+  assert.equal(doctor(p).ok, true);
+  writeFileSync(join(root, 'guidelines/universal/AGENTS.compact.md'), '# Compact Updated\nVault: `<vault>`\n');
+  assert.equal(doctor(p).ok, false);
+
+  // Switch to minimal and verify idempotency + doctor OK
+  install(p, { guidelines: true, guidelineStyle: 'minimal' });
+  assert.equal(loadConfig(p).guidelineStyle, 'minimal');
+  assert.match(readFileSync(join(home, '.codex/AGENTS.md'), 'utf8'), /# Minimal/);
+  assert.equal(doctor(p).ok, true);
+
+  // Legacy config without guidelineStyle keeps clean shape and works in doctor + CLI config
+  writeFileSync(p.config, JSON.stringify({
+    schemaVersion: 1, vault, agents: ['codex'], python: loadConfig(p).python, sourceRoot: root, guidelines: true,
+  }));
+  const legacy = loadConfig(p);
+  assert.equal('guidelineStyle' in legacy, false);
+  install(p, { guidelines: true, guidelineStyle: 'full' });
+  writeFileSync(p.config, JSON.stringify({
+    schemaVersion: 1, vault, agents: ['codex'], python: loadConfig(p).python, sourceRoot: root, guidelines: true,
+  }));
+  assert.equal(doctor(p).ok, true);
+
+  // Invalid guidelineStyle in config.json throws in loadConfig
+  writeFileSync(p.config, JSON.stringify({
+    schemaVersion: 1, vault, agents: ['codex'], python: loadConfig(p).python, sourceRoot: root, guidelines: true, guidelineStyle: 'bogus',
+  }));
+  assert.throws(() => loadConfig(p), /Unsupported or invalid configuration/);
+
+  // Fully home-isolated CLI roundtrip (HOME + USERPROFILE + all agent dirs isolated on Windows)
+  const cliHome = join(temp, 'cli-home');
+  const cliEnv = {
+    ...process.env,
+    HOME: cliHome,
+    USERPROFILE: cliHome,
+    AGENT_SUITE_HOME: join(cliHome, '.agent-suite'),
+    CODEX_HOME: join(cliHome, '.codex'),
+    CLAUDE_CONFIG_DIR: join(cliHome, '.claude'),
+    WORKBUDDY_CONFIG_DIR: join(cliHome, '.workbuddy-ai'),
+    CODEBUDDY_CONFIG_DIR: join(cliHome, '.codebuddy'),
+  };
+  const runCli = args => spawnSync(process.execPath, [join(SOURCE_ROOT, 'src/cli.mjs'), ...args], { cwd: temp, env: cliEnv, encoding: 'utf8' });
+  const inst = runCli(['install', '--vault', vault, '--agents', 'codex', '--guidelines', '--guideline-style', 'minimal']);
+  assert.equal(inst.status, 0, inst.stderr);
+  const cfg = runCli(['config', '--json']);
+  assert.equal(cfg.status, 0, cfg.stderr);
+  assert.equal(JSON.parse(cfg.stdout).guidelineStyle, 'minimal');
+  const doc = runCli(['doctor', '--json']);
+  assert.equal(doc.status, 0, doc.stderr);
+  assert.equal(JSON.parse(doc.stdout).ok, true);
+});
+
+test('guidelineContent preserves UTF-8 BOM, CRLF/LF, mixed-EOL unmarked matches, trailing spaces, and verbatim outer text', () => {
+  const tpl = '\uFEFF# Compact\nVault: `<vault>`\nLine 2\n';
+  const existingCrlfBom = '\uFEFF# Header  \r\nKeep line 2\r\n';
+  const appended = guidelineContent(existingCrlfBom, tpl, 'D:\\v\\知识库');
+  assert.equal(appended.startsWith('\uFEFF'), true);
+  assert.equal(appended.replaceAll('\r\n', '').includes('\n'), false);
+  assert.ok(appended.includes('# Header  \r\nKeep line 2\r\n\r\n<!-- agent-suite:start -->\r\n'));
+
+  const withFooter = `${appended}\r\n# Footer\r\nEnd\r\n`;
+  const updated = guidelineContent(withFooter, '# Updated\r\nVault: `<vault>`\r\n', 'D:\\v\\知识库');
+  assert.equal(updated.startsWith('\uFEFF'), true);
+  assert.equal(updated.replaceAll('\r\n', '').includes('\n'), false);
+  assert.ok(updated.includes('# Header  \r\nKeep line 2\r\n\r\n<!-- agent-suite:start -->\r\n# Updated\r\nVault: `D:/v/知识库`\r\n<!-- agent-suite:end -->\r\n\r\n# Footer\r\nEnd\r\n'));
+
+  // LF file stays LF even when template has CRLF
+  const lfOut = guidelineContent('# LF Header\n', '# Tpl\r\nVault: `<vault>`\r\n', 'D:\\v');
+  assert.equal(lfOut.includes('\r\n'), false);
+  assert.equal(lfOut.startsWith('\uFEFF'), false);
+
+  // Unmarked-equal file with mixed EOLs replaces cleanly without duplicating
+  const unmarked = '# Compact\r\nVault: `D:/v`\nLine 2\r\n';
+  const wrapped = guidelineContent(unmarked, tpl, 'D:\\v');
+  assert.equal(wrapped.split('# Compact').length - 1, 1);
+  assert.equal(wrapped.replaceAll('\r\n', '').includes('\n'), false);
+
+  // Malformed markers continue to throw
+  assert.throws(() => guidelineContent('<!-- agent-suite:start -->\nbroken', tpl, 'D:\\v'), /Malformed/);
+  assert.throws(() => guidelineContent('<!-- agent-suite:end -->\n<!-- agent-suite:start -->', tpl, 'D:\\v'), /Malformed/);
 });

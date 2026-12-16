@@ -9,6 +9,7 @@ import { agents as handoffAgents } from '../handoff/src/agents.ts';
 export const SOURCE_ROOT = fileURLToPath(new URL('../', import.meta.url));
 export const SKILLS = ['kb', 'capture', 'sink', 'tidy', 'daily'];
 export const AGENTS = ['codex', 'claude', 'workbuddy', 'codebuddy'];
+export const GUIDELINE_STYLES = ['full', 'compact', 'minimal'];
 
 export function paths({ root = SOURCE_ROOT, home = homedir(), env = process.env, configHome = env.AGENT_SUITE_HOME || join(home, '.agent-suite') } = {}) {
   return { root: resolve(root), home: resolve(home), env, configHome: resolve(configHome), config: resolve(configHome, 'config.json') };
@@ -22,7 +23,8 @@ export function loadConfig(p) {
   if (config.schemaVersion !== 1 || typeof config.vault !== 'string' || !Array.isArray(config.agents)
       || config.agents.some(agent => !AGENTS.includes(agent)) || typeof config.python !== 'string'
       || typeof config.sourceRoot !== 'string'
-      || (config.guidelines !== undefined && typeof config.guidelines !== 'boolean')) {
+      || (config.guidelines !== undefined && typeof config.guidelines !== 'boolean')
+      || (config.guidelineStyle !== undefined && !GUIDELINE_STYLES.includes(config.guidelineStyle))) {
     throw new Error(`Unsupported or invalid configuration: ${p.config}`);
   }
   return config;
@@ -54,13 +56,21 @@ export function version(p) {
   return { suite: pkg.version, handoff: handoff.version, revision: git.ok ? git.output : null, modified: dirty.ok ? Boolean(dirty.output) : null, node: process.version, sourceRoot: p.root };
 }
 
-export function profile(p, agent) {
+export function profile(p, agent, guidelineStyle = 'full') {
   if (!AGENTS.includes(agent)) throw new Error(`Unknown agent: ${agent}`);
+  if (!GUIDELINE_STYLES.includes(guidelineStyle)) {
+    throw new Error(`Unknown guideline style: ${guidelineStyle} (expected one of ${GUIDELINE_STYLES.join(', ')})`);
+  }
   const host = handoffAgents(p.env, p.home).find(host => host.name === (agent === 'claude' ? 'claude-code' : agent));
+  const template = guidelineStyle === 'minimal'
+    ? 'guidelines/universal/AGENTS.minimal.md'
+    : guidelineStyle === 'compact'
+      ? 'guidelines/universal/AGENTS.compact.md'
+      : (agent === 'codex' ? 'guidelines/codex/AGENTS.en.md' : 'guidelines/universal/AGENTS.en.md');
   return {
     skills: agent === 'codex' ? join(p.home, '.agents', 'skills') : join(host.home, 'skills'),
     handoff: join(host.home, 'skills', 'handoff'),
     guideline: agent === 'codex' ? join(host.home, 'AGENTS.md') : agent === 'claude' ? join(host.home, 'CLAUDE.md') : null,
-    template: agent === 'codex' ? 'guidelines/codex/AGENTS.en.md' : 'guidelines/universal/AGENTS.en.md',
+    template,
   };
 }

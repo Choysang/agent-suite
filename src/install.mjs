@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync, readlinkSync, existsSync, mkdirSync, renameSync, symlinkSync, readFileSync, unlinkSync } from 'node:fs';
 import { dirname, basename, join, resolve, relative, isAbsolute } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
-import { SKILLS, AGENTS, profile, atomicWrite, loadConfig, inspectCommand, pythonCommand } from './runtime.mjs';
+import { SKILLS, AGENTS, GUIDELINE_STYLES, profile, atomicWrite, loadConfig, inspectCommand, pythonCommand } from './runtime.mjs';
 
 const START = '<!-- agent-suite:start -->';
 const END = '<!-- agent-suite:end -->';
@@ -37,20 +37,29 @@ function destinationKey(path) {
 }
 
 export function guidelineContent(existing, template, vault) {
-  const rendered = template.replaceAll('<vault>', vault.replaceAll('\\', '/')).trim();
-  const block = `${START}\n${rendered}\n${END}`;
-  const start = existing.indexOf(START), end = existing.indexOf(END);
+  const bom = existing.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const body = bom ? existing.slice(1) : existing;
+  const eol = body.includes('\r\n') ? '\r\n' : '\n';
+  const renderedLf = template.replace(/^\uFEFF/, '').replaceAll('<vault>', vault.replaceAll('\\', '/')).replace(/\r\n?/g, '\n').trim();
+  const rendered = eol === '\n' ? renderedLf : renderedLf.replaceAll('\n', eol);
+  const block = `${START}${eol}${rendered}${eol}${END}`;
+  const start = body.indexOf(START), end = body.indexOf(END);
   if ((start < 0) !== (end < 0) || (start >= 0 && end < start)
-      || (start >= 0 && existing.indexOf(START, start + START.length) >= 0)
-      || (end >= 0 && existing.indexOf(END, end + END.length) >= 0)) {
+      || (start >= 0 && body.indexOf(START, start + START.length) >= 0)
+      || (end >= 0 && body.indexOf(END, end + END.length) >= 0)) {
     throw new Error('Malformed agent-suite guideline markers; repair the marked block before installing.');
   }
-  if (start >= 0) return `${existing.slice(0, start)}${block}${existing.slice(end + END.length)}`;
-  if (existing.trim() === rendered) return `${block}\n`;
-  return `${existing.trimEnd()}${existing.trim() ? '\n\n' : ''}${block}\n`;
+  if (start >= 0) return `${bom}${body.slice(0, start)}${block}${body.slice(end + END.length)}`;
+  if (body.replace(/\r\n?/g, '\n').trim() === renderedLf) return `${bom}${block}${eol}`;
+  if (!body.trim()) return `${bom}${block}${eol}`;
+  const prefix = body.replace(/(?:\r?\n)+$/, '');
+  return `${bom}${prefix}${eol}${eol}${block}${eol}`;
 }
 
-export function installationPlan(p, options) {
+export function installationPlan(p, options = {}) {
+  if (options.guidelineStyle !== undefined && !GUIDELINE_STYLES.includes(options.guidelineStyle)) {
+    throw new Error(`--guideline-style must be one of ${GUIDELINE_STYLES.join(', ')}`);
+  }
   const previous = loadConfig(p);
   const vault = resolve(options.vault || previous?.vault || '.');
   if (!options.vault && !previous?.vault) throw new Error('Supply --vault <path> for the first installation.');
@@ -59,12 +68,13 @@ export function installationPlan(p, options) {
   if (!agents.length || agents.some(agent => !AGENTS.includes(agent))) throw new Error(`--agents must be a comma-separated subset of ${AGENTS.join(',')}`);
   const python = options.python || pythonCommand(previous);
   const guidelines = options.guidelines ?? previous?.guidelines ?? false;
+  const guidelineStyle = options.guidelineStyle ?? previous?.guidelineStyle ?? 'full';
   const check = inspectCommand(python, ['-c', 'import sys, yaml; assert sys.version_info >= (3, 11); print(sys.version.split()[0])']);
   if (!check.ok) throw new Error(`Python 3.11+ with PyYAML is required (${python}): ${check.output}`);
   const actions = [];
   for (const skill of SKILLS) actions.push({ type: 'link', path: join(vault, '.agents/skills', skill), source: join(p.root, 'knowledge/.agents/skills', skill) });
   for (const agent of agents) {
-    const host = profile(p, agent);
+    const host = profile(p, agent, guidelineStyle);
     for (const skill of SKILLS) actions.push({ type: 'link', path: join(host.skills, skill), source: join(vault, '.agents/skills', skill) });
     actions.push({ type: 'link', path: host.handoff, source: join(p.root, 'handoff/skill') });
     if (guidelines && host.guideline) {
@@ -109,7 +119,7 @@ export function installationPlan(p, options) {
       throw new Error(`Conflicting installation destinations: ${previousAction.path} and ${action.path}`);
     }
   }
-  return { schemaVersion: 1, vault, agents, python, guidelines, sourceRoot: p.root, actions: [...unique.values()] };
+  return { schemaVersion: 1, vault, agents, python, guidelines, guidelineStyle, sourceRoot: p.root, actions: [...unique.values()] };
 }
 
 export function install(p, options = {}) {
@@ -139,7 +149,7 @@ export function install(p, options = {}) {
       else atomicWrite(action.path, action.content);
       undo.push(() => unlinkSync(action.path));
     }
-    const config = { schemaVersion: 1, vault: plan.vault, agents: plan.agents, python: plan.python, guidelines: plan.guidelines, sourceRoot: p.root };
+    const config = { schemaVersion: 1, vault: plan.vault, agents: plan.agents, python: plan.python, guidelines: plan.guidelines, guidelineStyle: plan.guidelineStyle, sourceRoot: p.root };
     // Config is the commit point: all links and optional guidelines exist first.
     atomicWrite(p.config, `${JSON.stringify(config, null, 2)}\n`);
     return { ...config, changed: plan.actions.filter(action => action.changed).length, backups, guidelineFiles: plan.actions.filter(action => action.type === 'guideline').map(action => ({ path: action.path, sha256: digest(action.content) })) };

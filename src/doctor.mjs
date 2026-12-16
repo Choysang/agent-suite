@@ -24,7 +24,7 @@ export function doctor(p) {
       add(`vault-skill:${skill}`, sameTarget(destination, join(p.root, 'knowledge/.agents/skills', skill)), destination, 'Run agent-suite install to repair the skill link.');
     }
     for (const agent of config.agents) {
-      const host = profile(p, agent);
+      const host = profile(p, agent, config.guidelineStyle ?? 'full');
       for (const skill of SKILLS) add(`${agent}:${skill}`, sameTarget(join(host.skills, skill), join(p.root, 'knowledge/.agents/skills', skill)), join(host.skills, skill), 'Run agent-suite install to repair the skill link.');
       add(`${agent}:handoff`, sameTarget(host.handoff, join(p.root, 'handoff/skill')), host.handoff, 'Run agent-suite install to repair the handoff link.');
       if (config.guidelines && host.guideline) {

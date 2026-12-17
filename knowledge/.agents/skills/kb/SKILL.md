@@ -1,6 +1,6 @@
 ---
 name: kb
-description: 查询、读取和维护 Obsidian 知识卡片，按需求检索、反馈实际采用效果、校验预算与显式边界、排查路由漂移和生成路由。提供 find/read/feedback/lint/audit/new/intake/check/build/experiment。
+description: 当用户需要查询、读取、审计或维护 Obsidian 知识卡片、排查路由漂移、反馈采用效果或冻结候选实验时使用。提供 find/read/feedback/lint/audit/new/intake/check/build/experiment。
 ---
 
 # kb — 知识库引擎

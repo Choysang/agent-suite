@@ -73,6 +73,6 @@ Skill 负责告诉 Agent 怎么做，`kb.py` 负责检索、建卡、去重、�
 
 ## 统一入口与模块边界
 
-完整套件可用 `agent-suite install --vault "<vault>"` 链接部署，日常运行 `agent-suite kb ...`；独立 Python 入口继续可用。源码在 `scripts/kb_engine/` 分为 model、repository、storage、search、routing、intake、governance、experiment、cli；`kb.py` 与 `kb_rsi.py` 是兼容入口。更新独立安装时需同步整个 scripts 目录。
+完整套件可用 `agent-suite install --vault "<vault>"` 链接部署，日常运行 `agent-suite kb ...`；独立 Python 入口继续可用。源码在 `scripts/kb_engine/` 分为 model、repository、storage、search、routing、intake、governance、audit、experiment、cli；`kb.py` 与 `kb_rsi.py` 是兼容入口。更新独立安装时需同步整个 scripts 目录。
 
-新建与剪藏采用排他发布，路由支持普通失败恢复。`experiment init/record/report` 冻结候选与分开的开发/验收任务，比较有证据的实际质量和成本记录，不自动晋升。见 [RSI](RSI.md)。
+新建与剪藏采用排他发布，路由支持普通失败恢复；`kb lint` 校验 `when`/`not_when` 显式边界与正文预算，`kb check` 检查路由投影漂移，`kb audit` 提供按复用频率与风险排序的优先治理及回源抽查清单。`experiment init/record/report` 冻结候选与分开的开发/验收任务，比较有证据的实际质量和成本记录，不自动晋升。见 [RSI](RSI.md)。

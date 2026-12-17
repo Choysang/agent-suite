@@ -74,13 +74,15 @@ def vault(tmp_path: Path) -> Path:
 def test_build_writes_router_hub_and_tool_shelf(vault):
     report = kb.build(vault, TODAY)
     assert report.errors == []
+    assert any("trivy.md: 缺 not_when" in w for w in report.warnings)
     router = (vault / "ROUTER.md").read_text(encoding="utf-8")
     assert "| 服务器 |" in router and "发布部署(2)" in router and "工具库 1 个" in router
     hub = (vault / kb.ROUTES / "ops.md").read_text(encoding="utf-8")
     assert "[[30.Wiki/lessons/prod-pull\\|prod-pull]]" in hub
     assert hub.index("prod-pull") < hub.index("trivy")  # lessons outrank tools
     assert "本地开发" in hub  # not_when is shown for precise routing
-    assert "## 参考（1）" in (vault / kb.ROUTES / "tools.md").read_text(encoding="utf-8")
+    tools_page = (vault / kb.ROUTES / "tools.md").read_text(encoding="utf-8")
+    assert "## 参考（1）" in tools_page and "| 不适用 | 更新 |" in tools_page
 
 
 def test_router_command_finds_cards_from_another_directory_with_spaces(tmp_path, monkeypatch):
@@ -187,6 +189,7 @@ def test_intake_clip_article_moves_original_to_raw(vault):
     text = path.read_text(encoding="utf-8")
     assert created and path.parent.name == "sources"
     assert "source: https://example.com/blog/prompt-cache" in text and "[[30.Wiki/raw/clips/prompt-缓存实战]]" in text
+    assert "updated: 2026-10-07" in text and "&id" not in text and "*id" not in text and text.index("## 原文") < text.index("## 变更记录")
     assert not (vault / "Clippings" / "a.md").exists()
     assert (vault / kb.RAW_CLIPS / "prompt-缓存实战.md").read_text(encoding="utf-8") == CLIP
     assert kb.intake(vault, "https://example.com/blog/prompt-cache", TODAY)[1] is False

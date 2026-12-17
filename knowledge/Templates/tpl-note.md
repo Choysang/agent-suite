@@ -6,8 +6,9 @@ tags: [域/主题]
 when:
   - 【什么任务会用到它】
 not_when:
-  - 【何时不用】
+  - 【显式排除边界：何时不用】
 created: YYYY-MM-DD
+updated: YYYY-MM-DD
 rsi_status: candidate
 feedback_count: 0
 utility_score: 0

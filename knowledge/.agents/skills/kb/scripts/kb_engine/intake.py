@@ -13,6 +13,11 @@ from .model import (WIKI, INTAKE_CACHE, RAW_CLIPS, NOT_CARDS, KINDS, EXTRA, DEFA
 from .repository import load, parse, to_date
 from .storage import atomic_write, vault_lock, validate_id, checked_path
 
+class _NoAliasDumper(yaml.SafeDumper):
+    def ignore_aliases(self, data):
+        return True
+
+
 def skeleton(kind: str, title: str, today: dt.date, **extra) -> str:
     meta: dict = {"kind": kind, "title": title, "summary": "", "tags": [], "when": [], "not_when": []}
     if kind in ("lesson", "playbook", "note", "tool"):
@@ -20,9 +25,11 @@ def skeleton(kind: str, title: str, today: dt.date, **extra) -> str:
                     max_chars=6000 if kind == "lesson" else 12000)
     for key in EXTRA[kind]:
         meta[key] = today if key in ("verified", "updated") else DEFAULTS.get(key, "")
+    if kind in ("note", "source", "tool"):
+        meta.setdefault("updated", today)
     meta.update(extra)
     meta["created"] = today
-    front = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, default_flow_style=None, width=1000)
+    front = yaml.dump(meta, Dumper=_NoAliasDumper, allow_unicode=True, sort_keys=False, default_flow_style=None, width=1000)
     return f"---\n{front}---\n\n# {title}\n\n{BODY[kind].format(date=today.isoformat())}"
 
 
@@ -195,7 +202,11 @@ def intake(vault: Path, target: str, today: dt.date, card_id: str | None = None,
             created_raw = _archive_clip(clip, raw) if raw is not None else False
         text = skeleton(kind, title, today, **{key: value for key, value in extra.items() if value is not None})
         if raw is not None:
-            text += f"\n## 原文\n\n[[{raw_rel.removesuffix('.md')}]]\n"
+            raw_link = f"[[{raw_rel.removesuffix('.md')}]]"
+            if "## 原文\n\n" in text:
+                text = text.replace("## 原文\n\n", f"## 原文\n\n{raw_link}\n\n", 1)
+            else:
+                text += f"\n## 原文\n\n{raw_link}\n"
         try:
             path = _create_card(vault, kind, card_id, text)
         except BaseException:

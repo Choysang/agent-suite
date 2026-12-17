@@ -11,6 +11,7 @@ from kb_engine.repository import *  # noqa: F403
 from kb_engine.search import *  # noqa: F403
 from kb_engine.routing import *  # noqa: F403
 from kb_engine.intake import *  # noqa: F403
+from kb_engine.audit import audit
 from kb_engine.cli import main, default_vault
 
 if __name__ == "__main__":

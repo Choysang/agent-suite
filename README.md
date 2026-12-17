@@ -67,6 +67,8 @@ npm run verify
 
 | 日期 | 版本 / 状态 | 模块与实际变化 | 记录 |
 |---|---|---|---|
+| 2026-12-17 | main，尚未打包发布 | **知识库（双读者与同源校验）**：`kb lint` 强制校验非待评估卡片的显式排除边界 `not_when`（旧卡 `kb check` 报 WARN 兼容）；`kb check` 新增派生路由投影漂移检测（忽略 CRLF 差异）；新增只读 `kb audit` 按复用频率与风险信号输出优先治理与回源抽查清单；`projects.md`/`tools.md` 路由表补齐 `not_when` 与更新日期；新建卡统一写入时间戳并修复 YAML 锚点；更新 `kb`/`capture`/`sink`/`tidy` Skills 与模板，明确原子事实、原文/推断分层和回源抽查流程。 | [整理规范](docs/knowledge-curation.md) · [知识库规则](knowledge/AGENTS.md) |
+| 2026-12-16 | main，尚未打包发布 | **统一入口与常驻上下文治理**：新增 `agent-suite lint-context`（检查常驻字节预算、重复规则、硬编码密钥与分叉技能副本）；支持 `--guideline-style <full|compact|minimal>` 并保留宿主文件 UTF-8 BOM 与 CRLF/LF；`scripts/verify.mjs` 新增测试家目录隔离哨兵。 | [提交 6dfd196](https://github.com/Choysang/agent-suite/commit/6dfd196) |
 | 2026-10-26 | 1.2.0（下载状态见 Releases） | 统一宿主目录解析；指南托管选择持久化与漂移检查；跨项目读取 vault 配置；跨盘目录备份与物理目录别名去重；fork 写入范围冲突校验与失效工作区恢复检查；修复人工隔离和反馈幂等重试；补研究机制与工程边界。 | [验证](docs/validation-1.2.md) · [研究落点](docs/research-to-architecture.md) |
 | 2026-10-18 | 1.2.0 源码升级 | 统一安装/诊断/命令入口；知识引擎模块化、排他写入与失败恢复；新增冻结候选和成对实验记录；修复接力与看板；指南核验目标与解法建议；补 Windows/Linux CI。 | [架构](docs/architecture.md) · [实验](docs/experiments.md) · [维护](docs/maintenance.md) |
 | 2026-10-17 | main，尚未打包发布 | **工作指南与首页**：更新 Codex、Claude 与通用版英文指南，强化前提核验、最小必要复杂度和可观察结果；通用中文版增加极简提示；首页补充模块、安装与工作流介绍。本轮进一步改为可追溯的版本记录。 | [指南更新提交](https://github.com/Choysang/agent-suite/commit/55793c9) |

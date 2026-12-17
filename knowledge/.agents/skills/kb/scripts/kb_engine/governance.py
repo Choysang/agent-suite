@@ -140,6 +140,9 @@ def lint(meta: dict, body: str) -> list[str]:
     pending_tool = meta.get("kind") == "tool" and meta.get("adoption") == "candidate"
     if not pending_tool and (not isinstance(when, list) or not when or any(not isinstance(v, str) or not v.strip() for v in when)):
         errors.append("when 必须是非空场景列表")
+    not_when = meta.get("not_when")
+    if not pending_tool and (not isinstance(not_when, list) or not not_when or any(not isinstance(v, str) or not v.strip() for v in not_when)):
+        errors.append("not_when 必须是非空显式排除列表（写清不适用边界）")
     if "triggers" in meta:
         triggers = meta["triggers"]
         if not isinstance(triggers, list) or not triggers or any(not isinstance(v, str) or not v.strip() for v in triggers):

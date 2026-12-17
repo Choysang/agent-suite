@@ -132,6 +132,9 @@ def test_budget_checks_lines_and_long_single_lines_without_requiring_new_alias_f
     assert any("max_chars 超标" in e for e in rsi.lint({**meta, "max_chars": 10}, "x" * 11))
     assert rsi.lint({**meta, "max_lines": 1}, "ok\n## 变更记录\n" + "log\n" * 200) == []
     assert any("when" in e for e in rsi.lint({**meta, "when": []}, body))
+    assert any("not_when" in e for e in rsi.lint({**meta, "not_when": []}, body))
+    assert any("not_when" in e for e in rsi.lint({k: v for k, v in meta.items() if k != "not_when"}, body))
+    assert rsi.lint({"kind": "tool", "adoption": "candidate"}, body) == []
 
 
 def test_feedback_cli_preserves_body_and_unknown_metadata_and_releases_lock(vault):

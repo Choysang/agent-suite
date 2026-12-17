@@ -7,8 +7,9 @@ when:
   - 【用户提这个需求时会怎么说】
   - 【会遇到什么症状】
 not_when:
-  - 【何时不该用它】
+  - 【显式排除边界：何时不该用它】
 created: YYYY-MM-DD
+updated: YYYY-MM-DD
 url: 【仓库或官网】
 adoption: reference
 rsi_status: candidate
@@ -31,7 +32,11 @@ max_chars: 12000
 
 ## 风险与限制
 
-【依赖、平台限制、许可证、已知坑】
+【显式写出依赖、平台/版本限制、许可证与禁止/不建议场景】
+
+## 变更记录
+
+- YYYY-MM-DD 入库
 
 > adoption 取值：candidate 待评估 / reference 参考 / adopted 在用 / rejected 否决。
 > rejected 的卡保留（用于去重），不进路由。

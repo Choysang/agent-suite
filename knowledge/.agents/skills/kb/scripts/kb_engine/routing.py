@@ -102,8 +102,8 @@ def render_projects(cards: list[Card]) -> str:
     playbooks = sorted((c for c in cards if c.kind == "playbook"), key=lambda c: c.id.lower())
     if not playbooks:
         return page("项目档案总览", ["（暂无项目档案）"])
-    rows = ["| 项目档案 | 一句话 | 什么样的项目会用到 | 状态 | 更新 |", "|---|---|---|---|---|"]
-    rows += [f"| {link(c)} | {cell(c.text('summary'))} | {joined(c, 'when', 4)} | {badge(c)} | {stamp(c)} |"
+    rows = ["| 项目档案 | 一句话 | 什么样的项目会用到 | 不适用 | 状态 | 更新 |", "|---|---|---|---|---|---|"]
+    rows += [f"| {link(c)} | {cell(c.text('summary'))} | {joined(c, 'when', 4)} | {joined(c, 'not_when', 2)} | {badge(c)} | {stamp(c)} |"
              for c in playbooks]
     return page("项目档案总览", rows)
 
@@ -115,8 +115,8 @@ def render_tools(cards: list[Card]) -> str:
         group = sorted((c for c in tools if c.state == state), key=lambda c: c.id.lower())
         lines += [f"## {STATE_LABEL[state]}（{len(group)}）", ""]
         if group:
-            lines += ["| 工具 | 一句话 | 何时用 | 地址 |", "|---|---|---|---|"]
-            lines += [f"| {link(c)} | {cell(c.text('summary'))} | {joined(c, 'when', 3)} | {c.text('url')} |"
+            lines += ["| 工具 | 一句话 | 何时用 | 不适用 | 更新 | 地址 |", "|---|---|---|---|---|---|"]
+            lines += [f"| {link(c)} | {cell(c.text('summary'))} | {joined(c, 'when', 3)} | {joined(c, 'not_when', 2)} | {stamp(c)} | {c.text('url')} |"
                       for c in group]
             lines.append("")
     return page("工具库", lines)
@@ -162,27 +162,60 @@ def build(vault: Path, today: dt.date, write: bool = True) -> Report:
         return _build(vault, today, write)
 
 
+def expected_projection(vault: Path, taxonomy: dict, cards: list[Card]) -> tuple[dict[str, str], str, dict[str, int], list[str]]:
+    routed = [c for c in cards if c.routed]
+    threshold = int(taxonomy.get("split_threshold", 40))
+    pages: dict[str, str] = {}
+    counts, topic_counts = {}, {}
+    topic_warnings: list[str] = []
+    for slug, spec in taxonomy["domains"].items():
+        domain_pages, topic_counts[slug], counts[slug] = render_domain(slug, spec, routed, threshold)
+        pages.update(domain_pages)
+        topic_warnings += [f"taxonomy: 主题 {slug}/{t} 暂无条目" for t, n in topic_counts[slug].items() if n == 0]
+    pages[f"{ROUTES}/projects.md"] = render_projects(routed)
+    pages[f"{ROUTES}/tools.md"] = render_tools(cards)
+    router = render_router(vault, taxonomy, topic_counts,
+                           sum(c.kind == "playbook" for c in routed), sum(c.kind == "tool" for c in routed))
+    return pages, router, counts, topic_warnings
+
+
+def projection_drift(vault: Path, pages: dict[str, str], router: str) -> list[str]:
+    """Return vault-relative paths where derived routes differ from current cards."""
+    vault = vault.resolve()
+    router_path, root = vault / "ROUTER.md", vault / ROUTES
+    if not router_path.exists() and not root.exists():
+        return []
+    expected = {checked_path(root, Path(rel).relative_to(ROUTES)): text.encode("utf-8")
+                for rel, text in pages.items()}
+    expected[router_path] = router.encode("utf-8")
+    actual = {p.resolve() for p in root.rglob("*.md")} if root.exists() else set()
+    if router_path.exists():
+        actual.add(router_path.resolve())
+    drifted = []
+    for path, content in sorted(expected.items()):
+        if not path.exists() or path.read_bytes().replace(b"\r\n", b"\n") != content.replace(b"\r\n", b"\n"):
+            drifted.append(path.relative_to(vault).as_posix())
+    for path in sorted(actual - set(expected)):
+        drifted.append(path.relative_to(vault).as_posix())
+    return drifted
+
+
 def _build(vault: Path, today: dt.date, write: bool) -> Report:
     taxonomy = load_taxonomy(vault)
     cards, errors, warnings = load(vault)
     more_errors, more_warnings = validate(cards, taxonomy, today)
     errors += more_errors
     warnings += more_warnings + broken_links(vault, cards)
-    routed = [c for c in cards if c.routed]
-    threshold = int(taxonomy.get("split_threshold", 40))
-    pages: dict[str, str] = {}
-    counts, topic_counts = {}, {}
-    for slug, spec in taxonomy["domains"].items():
-        domain_pages, topic_counts[slug], counts[slug] = render_domain(slug, spec, routed, threshold)
-        pages.update(domain_pages)
-        warnings += [f"taxonomy: 主题 {slug}/{t} 暂无条目" for t, n in topic_counts[slug].items() if n == 0]
-    pages[f"{ROUTES}/projects.md"] = render_projects(routed)
-    pages[f"{ROUTES}/tools.md"] = render_tools(cards)
-    router = render_router(vault, taxonomy, topic_counts,
-                           sum(c.kind == "playbook" for c in routed), sum(c.kind == "tool" for c in routed))
+    pages, router, counts, topic_warnings = expected_projection(vault, taxonomy, cards)
+    warnings += topic_warnings
     if router.count("\n") > ROUTER_MAX_LINES:
         errors.append(f"ROUTER.md 超过 {ROUTER_MAX_LINES} 行，精简 taxonomy")
     removed: list[str] = []
     if write and not errors:
         removed = _publish_routes(vault, pages, router)
+    elif not write and not errors:
+        drifted = projection_drift(vault, pages, router)
+        if drifted:
+            sample = "、".join(drifted[:3]) + (" 等" if len(drifted) > 3 else "")
+            warnings.append(f"路由投影与当前卡片不一致（{len(drifted)} 处：{sample}）；不要手改路由，运行 kb build 重新派生")
     return Report(errors, warnings, counts, removed)

@@ -9,6 +9,7 @@ from pathlib import Path
 import yaml
 from . import governance as rsi
 from . import experiment
+from .audit import audit
 from .model import WIKI, TAXONOMY, KINDS, Report, Card
 from .repository import load, card_path, read_card_file, apply_feedback, lint_path
 from .search import tokens, rank, card_record, find_needs
@@ -53,6 +54,32 @@ def print_needs(report: dict, as_json: bool) -> None:
             print(f"{hit['score']:5.1f}  {hit['path']}")
         if not requirement["hits"]:
             print("未找到词面匹配的候选卡片")
+
+
+def print_audit(report: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(report, ensure_ascii=False, indent=1))
+        return
+    c = report["counts"]
+    print(f"卡片 {c['total']}（路由 {c['routed']}）｜复用记录 {c['with_feedback']}｜隔离 {c['stale']}｜冲突 {c['conflict']}｜"
+          f"缺 not_when {c['missing_not_when']}｜缺时间戳 {c['missing_timestamp']}｜超长摘要 {c['long_summary']}｜"
+          f"近预算 {c['near_budget']}｜超180天 {c['unverified_over_180d']}｜路由漂移 {c['route_drift']}")
+    if report["route_drift"]:
+        print(f"\n路由投影漂移（不要手改路由，运行 kb build）：{', '.join(report['route_drift'][:5])}"
+              + (" 等" if len(report["route_drift"]) > 5 else ""))
+    print(f"\n优先治理（前 {len(report['priority_review'])} 条）：")
+    for item in report["priority_review"]:
+        print(f"  {item['path']}  [{', '.join(item['signals'])}]  复用:{item['feedback_events']}  日期:{item['date'] or '—'}")
+    if not report["priority_review"]:
+        print("  （无）")
+    print(f"\n回源抽查候选（前 {len(report['source_check_sample'])} 条）：")
+    for item in report["source_check_sample"]:
+        origins = item["raw_links"] or item["source"]
+        origin = ", ".join(origins[:2]) + (f" 等 {len(origins)} 项" if len(origins) > 2 else "")
+        print(f"  {item['path']}  ({item['kind']} · {item['date'] or '—'} · 复用:{item['feedback_events']})  出处:{origin}")
+    if not report["source_check_sample"]:
+        print("  （无）")
+    print(f"\n{report['notice']}")
 
 
 def add_experiment_parser(sub) -> None:
@@ -128,7 +155,10 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     add_experiment_parser(sub)
     sub.add_parser("build", help="校验并重新生成路由")
-    sub.add_parser("check", help="只校验")
+    sub.add_parser("check", help="只校验卡片契约与路由一致性")
+    aud = sub.add_parser("audit", help="按消费与风险信号列出优先治理与回源抽查清单（只读）")
+    aud.add_argument("--limit", type=int, default=10)
+    aud.add_argument("--json", action="store_true")
     find = sub.add_parser("find", help="按任务检索卡片")
     find.add_argument("query")
     find.add_argument("-k", type=int, default=5)
@@ -163,6 +193,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("find -k 必须大于 0")
         if any(not tokens(need) for need in args.need):
             parser.error("--need 必须包含可检索的文字")
+    if args.cmd == "audit" and args.limit < 1:
+        parser.error("audit --limit 必须大于 0")
     vault, today = args.vault.expanduser().resolve(), dt.date.today()
     if args.cmd not in ("lint", "experiment") and not (vault / TAXONOMY).exists():
         print(f"找不到 {vault / TAXONOMY}；用 --vault 或环境变量 KB_VAULT 指定 vault")
@@ -200,6 +232,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd in ("build", "check"):
             return print_report(build(vault, today, write=args.cmd == "build"))
+        if args.cmd == "audit":
+            print_audit(audit(vault, today, args.limit), args.json)
+            return 0
         if args.cmd == "find":
             cards, errors, warnings = load(vault)
             for warning in warnings:

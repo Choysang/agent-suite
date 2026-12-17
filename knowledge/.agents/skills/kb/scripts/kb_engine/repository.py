@@ -76,9 +76,12 @@ def check_card(card: Card, tags: set[str], ids: set[str], today: dt.date) -> tup
         errors.append(f"{where}: evidence 只能是 {'/'.join(EVIDENCE)}")
     errors += [f"{where}: {key} 不是 YYYY-MM-DD" for key in ("created", "verified", "updated")
                if not blank(card.meta.get(key)) and to_date(card.meta[key]) is None]
-    if any(key in card.meta for key in ("rsi_status", "max_lines", "max_chars", "feedback_log")):
+    has_rsi = any(key in card.meta for key in ("rsi_status", "max_lines", "max_chars", "feedback_log"))
+    if has_rsi:
         errors += [f"{where}: {error}" for error in rsi.lint(card.meta, card.body)]
     warnings = []
+    if not pending and not has_rsi and not any(v.strip() for v in card.items("not_when")):
+        warnings.append(f"{where}: 缺 not_when（建议补充显式排除边界，减少误命中）")
     folder = KINDS[kind][0]
     if f"/{folder}/" not in f"/{card.path}":
         warnings.append(f"{where}: kind={kind}，应放在 {WIKI}/{folder}/")
